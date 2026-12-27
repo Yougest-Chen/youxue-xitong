@@ -20,6 +20,21 @@
 
 把本仓库的 `优学·习通.user.js` 安装（或更新）到用户浏览器的 Tampermonkey / 篡改猴扩展中，并确认生效。
 
+### 步骤 0：先确认 / 安装篡改猴（Tampermonkey）扩展
+
+脚本必须跑在篡改猴里，安装脚本前先确保浏览器已装好扩展。若尚未安装，请引导（或自行）完成：
+
+1. **去官网下载篡改猴**：打开 Tampermonkey 官网 <https://www.tampermonkey.net/>，选择与当前浏览器对应的安装方式：
+   - Chrome / Edge：进入 Chrome 网上应用店 <https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo> 点「添加至 Chrome / 扩展」；
+   - 若网络无法访问商店，可从官网下载 `.crx` 离线包，用下面的开发者模式安装。
+2. **打开浏览器扩展管理页并开启「开发者模式」**：
+   - 地址栏输入 `chrome://extensions`（Edge 为 `edge://extensions`）回车；
+   - 打开页面**右上角「开发者模式」开关**（见下图位置，开启后才会出现「加载已解压的扩展程序」以及支持拖入 `.crx` 安装）；
+   - 离线安装时，把下载好的 `.crx` 直接拖进该页面，或点「加载已解压的扩展程序」选择解压后的扩展目录。
+3. **确认扩展已启用**：扩展列表中应出现「篡改猴」，其 ID 为 `dhdgffkkebhmkfjojejmpbldmpobfkfo`，且开关为开启状态。
+
+> 若用户浏览器里已经有启用中的篡改猴，本步骤可跳过，直接进入步骤 1。
+
 ### 步骤 1：拿到脚本文件
 
 仓库根目录的 `优学·习通.user.js` 即最终脚本，可直接安装，无需构建、无需依赖其他文件。
