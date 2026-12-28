@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name                      优学·习通
 // @namespace                 youxue.xitong
-// @version                   2.1.2
+// @version                   2.1.3
 // @author                    YouXue Studio
 // @description               优学·习通：面向超星学习通与智慧树的学习辅助工具。刷视频 / 答题 / 答题与刷视频 / 扫题 四选一，本地思考结果与错题整理，题目扫描与已做题正确答案保存，视频 2 倍速、持续播放与冷却节奏控制；定位为自学与错题整理辅助，解放双手、坐电脑前即可自动往下看，无需反复按键。请规范使用，配置只保存在本机。
-// @updateURL                 https://raw.githubusercontent.com/Yougest-Chen/youxue-xitong/main/%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js
-// @downloadURL               https://raw.githubusercontent.com/Yougest-Chen/youxue-xitong/main/%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js
+// @updateURL                 https://cdn.jsdelivr.net/gh/Yougest-Chen/youxue-xitong@main/%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js
+// @downloadURL               https://cdn.jsdelivr.net/gh/Yougest-Chen/youxue-xitong@main/%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js
 // @license                   MIT
 // @icon                      data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20312%20312%27%3E%3Crect%20width%3D%27312%27%20height%3D%27312%27%20rx%3D%2768%27%20fill%3D%27%23f2f2f2%27%2F%3E%3Cpath%20d%3D%27M86.9%20297.7L90.9%20295.1L115.4%20237.9L154.9%20153.3L205.5%2063.8L233%2019.9L235%2014.6L233.5%2011.2L229.8%2011L224.6%2014.3L146.4%2087.4L137%2095L130%2098.3L122.2%2099.9L109.1%20100.2L103.2%2099.2L98.3%2096.6L93%2091.6L88.7%2084.7L82.1%2061.2L79.9%2059.8L77.5%2060.8L77.2%2065.1L81.5%2083.3L85.5%2091.6L92.5%2099.7L99.2%20104.2L105.7%20106.1L128.4%20105.1L136.7%20102.2L147.1%2094.8L218.9%2028.7L197.9%2059L166.9%20107.9L152.7%20131.4L140.9%20154.3L112%20216.6L97.6%20252.1L83.5%20295.2L83.8%20297.2L86.9%20297.7Z%27%20fill%3D%27%230c0d10%27%2F%3E%3C%2Fsvg%3E
 // @match                     *://*.chaoxing.com/*
@@ -29,6 +29,10 @@
 // @connect                   api.deepseek.com
 // @connect                   open.bigmodel.cn
 // @connect                   raw.githubusercontent.com
+// @connect                   cdn.jsdelivr.net
+// @connect                   fastly.jsdelivr.net
+// @connect                   raw.gitmirror.com
+// @connect                   ghproxy.net
 // @grant                     GM_notification
 // @grant                     GM_registerMenuCommand
 // @grant                     GM_addStyle
@@ -9744,12 +9748,19 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
 
 
   /* ============================================================
-   * 自动更新模块：从 GitHub raw 拉取最新版本，对比本地版本号
-   * 提示并提供一键打开安装页（由篡改猴完成实际替换）
+   * 自动更新模块：从多个镜像源拉取最新版本，对比本地版本号
+   * 国内 CDN/镜像优先、GitHub 直连兜底，检查更新与一键安装同策略
    * ============================================================ */
-  const YS_UPDATE_URL =
-    "https://raw.githubusercontent.com/Yougest-Chen/youxue-xitong/main/" +
-    "%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js";
+  const YS_UPDATE_FILE = "%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js";
+  // 顺序：国内可直连的 CDN/镜像 → GitHub 代理 → GitHub 直连
+  const YS_UPDATE_MIRRORS = [
+    "https://cdn.jsdelivr.net/gh/Yougest-Chen/youxue-xitong@main/" + YS_UPDATE_FILE,
+    "https://fastly.jsdelivr.net/gh/Yougest-Chen/youxue-xitong@main/" + YS_UPDATE_FILE,
+    "https://raw.gitmirror.com/Yougest-Chen/youxue-xitong/main/" + YS_UPDATE_FILE,
+    "https://ghproxy.net/https://raw.githubusercontent.com/Yougest-Chen/youxue-xitong/main/" + YS_UPDATE_FILE,
+    "https://raw.githubusercontent.com/Yougest-Chen/youxue-xitong/main/" + YS_UPDATE_FILE
+  ];
+  const YS_UPDATE_URL = YS_UPDATE_MIRRORS[0];
   const YS_UPDATE_AUTO_KEY = "ys_update_auto_v1";
   const YS_UPDATE_STATE_KEY = "ys_update_state_v1";
   const YS_UPDATE_CHECK_INTERVAL = 6 * 60 * 60 * 1000; // 6 小时
@@ -9796,34 +9807,62 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
     const m = String(text || "").match(/\/\/\s*@version\s+([0-9][0-9A-Za-z.\-_]*)/);
     return m ? m[1] : "";
   };
-  const ysUpdateFetch = () => new Promise((resolve) => {
+  // 按镜像顺序请求，拿到第一个解析出 @version 的响应；全部失败则返回 null
+  const ysUpdateFetchOne = (url) => new Promise((resolve) => {
     const xhr = (typeof GM_xmlhttpRequest === "function") ? GM_xmlhttpRequest
       : (typeof _GM_xmlhttpRequest === "function" ? _GM_xmlhttpRequest : null);
     if (typeof xhr !== "function") { resolve(null); return; }
     try {
       xhr({
-        url: YS_UPDATE_URL,
+        url,
         method: "GET",
-        timeout: 15000,
+        timeout: 12000,
         headers: { "Cache-Control": "no-cache" },
         onload: (res) => {
           const text = String((res && res.responseText) || "").slice(0, 8192);
           const v = ysUpdateParseVersion(text);
-          resolve(v ? { version: v } : null);
+          resolve(v ? { version: v, url } : null);
         },
         onerror: () => resolve(null),
         ontimeout: () => resolve(null)
       });
     } catch (e) { resolve(null); }
   });
+  const ysUpdateFetch = () => new Promise((resolve) => {
+    // 串行尝试，优先国内源；任一成功即返回，并记住可用镜像供「立即更新」使用
+    const tryAt = (i) => {
+      if (i >= YS_UPDATE_MIRRORS.length) { resolve(null); return; }
+      ysUpdateFetchOne(YS_UPDATE_MIRRORS[i]).then((ok) => {
+        if (ok) {
+          try {
+            const st = ysUpdateState();
+            st.okUrl = ok.url;
+            ysUpdateSetState(st);
+          } catch (e) {}
+          resolve(ok);
+          return;
+        }
+        tryAt(i + 1);
+      });
+    };
+    tryAt(0);
+  });
   const ysUpdateOpenInstall = () => {
+    // 优先用上次检查成功的镜像，否则按顺序打开
+    let urls = YS_UPDATE_MIRRORS.slice();
     try {
-      if (typeof GM_openInTab === "function") {
-        GM_openInTab(YS_UPDATE_URL, { active: true });
-        return;
-      }
+      const st = ysUpdateState();
+      if (st.okUrl) urls = [st.okUrl].concat(urls.filter((u) => u !== st.okUrl));
     } catch (e) {}
-    try { window.open(YS_UPDATE_URL, "_blank"); } catch (e) {}
+    const openOne = (u) => {
+      try {
+        if (typeof GM_openInTab === "function") { GM_openInTab(u, { active: true }); return true; }
+      } catch (e) {}
+      try { window.open(u, "_blank"); return true; } catch (e) {}
+      return false;
+    };
+    // 打开第一个；用户环境若打不开，地址栏仍可手动换下一个镜像
+    openOne(urls[0]);
   };
   const ysUpdateOverlay = (remoteVersion, localVersion, kind) => {
     try {
@@ -9837,10 +9876,13 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
       "background:rgba(8,22,48,.36);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);" +
       "font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Microsoft YaHei',sans-serif;";
     const isNew = kind === "new";
-    const title = isNew ? "发现新版本" : "已是最新版本";
+    const isErr = kind === "error" || kind === "ignored";
+    const title = isNew ? "发现新版本" : (kind === "error" ? "检查更新失败" : "已是最新版本");
     const body = isNew
       ? "优学·习通 v" + remoteVersion + " 已发布（当前 v" + localVersion + "）。点「立即更新」打开安装页，由篡改猴完成替换。"
-      : "当前 v" + localVersion + " 已是最新版，无需更新。";
+      : (kind === "error"
+        ? "没能连上更新源（已尝试国内镜像与 GitHub）。可稍后重试，或手动打开安装地址。"
+        : "当前 v" + localVersion + " 已是最新版，无需更新。");
     const btns = isNew
       ? '<button data-u="later" style="padding:8px 14px;border:1px solid rgba(18,42,84,.14);border-radius:10px;background:#fff;color:#48586f;font-size:13px;cursor:pointer;">稍后</button>' +
         '<button data-u="ignore" style="padding:8px 14px;border:1px solid rgba(18,42,84,.14);border-radius:10px;background:#fff;color:#48586f;font-size:13px;cursor:pointer;">忽略此版本</button>' +
