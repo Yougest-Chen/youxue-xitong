@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name                      优学·习通
 // @namespace                 youxue.xitong
-// @version                   2.1.5
+// @version                   2.1.6
 // @author                    YouXue Studio
 // @description               优学·习通：面向超星学习通与智慧树的学习辅助工具。刷视频 / 答题 / 答题与刷视频 / 扫题 四选一，本地思考结果与错题整理，题目扫描与已做题正确答案保存，视频 2 倍速、持续播放与冷却节奏控制；定位为自学与错题整理辅助，解放双手、坐电脑前即可自动往下看，无需反复按键。请规范使用，配置只保存在本机。
 // @updateURL                 https://cdn.jsdmirror.com/gh/Yougest-Chen/youxue-xitong@main/%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js
@@ -34,6 +34,8 @@
 // @connect                   raw.gitmirror.com
 // @connect                   cdn.jsdmirror.com
 // @connect                   ghproxy.net
+// @connect                   api.github.com
+// @connect                   github.com
 // @grant                     GM_notification
 // @grant                     GM_registerMenuCommand
 // @grant                     GM_addStyle
@@ -9755,14 +9757,20 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
    * ============================================================ */
   const YS_UPDATE_FILE = "%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js";
   // 按大陆实测延迟：jsdmirror(~0.3s) → fastly(~1.4s) → jsdelivr(~2s) → ghproxy(~6s) → raw(易超时)
-  const YS_UPDATE_MIRRORS = [
-    { name: "jsdmirror", url: "https://cdn.jsdmirror.com/gh/Yougest-Chen/youxue-xitong@main/" + YS_UPDATE_FILE },
-    { name: "fastly.jsdelivr", url: "https://fastly.jsdelivr.net/gh/Yougest-Chen/youxue-xitong@main/" + YS_UPDATE_FILE },
-    { name: "cdn.jsdelivr", url: "https://cdn.jsdelivr.net/gh/Yougest-Chen/youxue-xitong@main/" + YS_UPDATE_FILE },
-    { name: "ghproxy", url: "https://ghproxy.net/https://raw.githubusercontent.com/Yougest-Chen/youxue-xitong/main/" + YS_UPDATE_FILE },
-    { name: "github直连", url: "https://raw.githubusercontent.com/Yougest-Chen/youxue-xitong/main/" + YS_UPDATE_FILE }
-  ];
-  const YS_UPDATE_URL = YS_UPDATE_MIRRORS[0].url;
+  // @main 会被 CDN 缓存；探测到 Release 标签后优先用 @vX.Y.Z 标签地址
+  const YS_UPDATE_GH_API = "https://api.github.com/repos/Yougest-Chen/youxue-xitong/releases/latest";
+  const ysUpdateMirrorsFor = (tag) => {
+    const suffix = tag ? ("@" + tag + "/") : "@main/";
+    return [
+      { name: "jsdmirror", url: "https://cdn.jsdmirror.com/gh/Yougest-Chen/youxue-xitong" + suffix + YS_UPDATE_FILE },
+      { name: "fastly.jsdelivr", url: "https://fastly.jsdelivr.net/gh/Yougest-Chen/youxue-xitong" + suffix + YS_UPDATE_FILE },
+      { name: "cdn.jsdelivr", url: "https://cdn.jsdelivr.net/gh/Yougest-Chen/youxue-xitong" + suffix + YS_UPDATE_FILE },
+      { name: "release附件", url: "https://github.com/Yougest-Chen/youxue-xitong/releases/download/" + (tag || "v1") + "/user.js" },
+      { name: "github直连", url: "https://raw.githubusercontent.com/Yougest-Chen/youxue-xitong/main/" + YS_UPDATE_FILE }
+    ];
+  };
+  const YS_UPDATE_MIRRORS = ysUpdateMirrorsFor(null);
+  const YS_UPDATE_URL = "https://cdn.jsdmirror.com/gh/Yougest-Chen/youxue-xitong@main/" + YS_UPDATE_FILE;
   const YS_UPDATE_AUTO_KEY = "ys_update_auto_v1";
   const YS_UPDATE_STATE_KEY = "ys_update_state_v1";
   const YS_UPDATE_CHECK_INTERVAL = 6 * 60 * 60 * 1000; // 6 小时
@@ -9863,41 +9871,81 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
       });
     } catch (e) { resolve(null); }
   });
-  // 串行尝试全部镜像，取解析出的最高版本（CDN 缓存可能滞后，不能只信第一个）
+  // 先问 GitHub Releases API（不受 CDN 缓存影响），再按标签镜像取文件，最后 @main 兜底
   const ysUpdateFetch = (showProgress) => new Promise((resolve) => {
     const st = ysUpdateProgressStart();
     let best = null;
-    const tryAt = (i) => {
-      if (i >= YS_UPDATE_MIRRORS.length) {
-        if (best) {
-          try {
-            const s = ysUpdateState();
-            s.okUrl = best.url;
-            s.okName = best.name;
-            s.okVersion = best.version;
-            ysUpdateSetState(s);
-          } catch (e) {}
-          if (showProgress) ysUpdateProgressLine(st, YS_UPDATE_MIRRORS.length - 1, best.name, "取最高 v" + best.version);
-          resolve(best);
-        } else {
-          if (showProgress) ysUpdateProgressLine(st, YS_UPDATE_MIRRORS.length - 1, "全部源失败", "请检查网络");
-          resolve(null);
-        }
-        return;
-      }
-      const item = YS_UPDATE_MIRRORS[i];
-      if (showProgress) ysUpdateProgressLine(st, i, item.name);
-      ysUpdateFetchOne(item).then((ok) => {
-        if (ok) {
-          if (!best || ysUpdateVersionCompare(ok.version, best.version) > 0) best = ok;
-          if (showProgress) ysUpdateProgressLine(st, i, item.name, "v" + ok.version);
-        } else if (showProgress) {
-          ysUpdateProgressLine(st, i, item.name, "不可用");
-        }
-        tryAt(i + 1);
+    const remember = (ok) => {
+      if (!ok) return;
+      if (!best || ysUpdateVersionCompare(ok.version, best.version) > 0) best = ok;
+    };
+    const fetchList = (list, label, done) => {
+      let i = 0;
+      const step = () => {
+        if (i >= list.length) { done(); return; }
+        const item = list[i];
+        if (showProgress) ysUpdateProgressLine(st, i, item.name + (label ? " " + label : ""));
+        ysUpdateFetchOne(item).then((ok) => {
+          if (ok) {
+            remember({ version: ok.version, url: item.url, name: item.name });
+            if (showProgress) ysUpdateProgressLine(st, i, item.name, "v" + ok.version);
+          } else if (showProgress) {
+            ysUpdateProgressLine(st, i, item.name, "不可用");
+          }
+          i += 1;
+          step();
+        });
+      };
+      step();
+    };
+    // 0) Releases API 取 tag（v2.1.5 → 2.1.5）
+    if (showProgress) ysUpdateProgressLine(st, 0, "GitHub Releases");
+    const xhr = (typeof GM_xmlhttpRequest === "function") ? GM_xmlhttpRequest
+      : (typeof _GM_xmlhttpRequest === "function" ? _GM_xmlhttpRequest : null);
+    const apiDone = (tag) => {
+      const ver = tag ? String(tag).replace(/^v/, "") : "";
+      if (ver) remember({ version: ver, url: "https://github.com/Yougest-Chen/youxue-xitong/releases/tag/" + tag, name: "GitHub Release" });
+      if (showProgress) ysUpdateProgressLine(st, 0, "GitHub Release", tag ? tag : "无");
+      // 1) 标签镜像（绕开 @main 缓存） 2) @main 兜底
+      fetchList(ysUpdateMirrorsFor(tag), tag ? tag : "@main", () => {
+        fetchList(ysUpdateMirrorsFor(null), "@main", () => {
+          if (best) {
+            try {
+              const s = ysUpdateState();
+              s.okUrl = best.url;
+              s.okName = best.name;
+              s.okVersion = best.version;
+              ysUpdateSetState(s);
+            } catch (e) {}
+            if (showProgress) ysUpdateProgressLine(st, 0, best.name, "取最高 v" + best.version);
+            resolve(best);
+          } else {
+            if (showProgress) ysUpdateProgressLine(st, 0, "全部源失败", "请检查网络");
+            resolve(null);
+          }
+        });
       });
     };
-    tryAt(0);
+    if (typeof xhr !== "function") { apiDone(""); return; }
+    try {
+      xhr({
+        url: YS_UPDATE_GH_API,
+        method: "GET",
+        timeout: 10000,
+        headers: { "Accept": "application/vnd.github+json", "Cache-Control": "no-cache" },
+        onload: (res) => {
+          let tag = "";
+          try {
+            const j = JSON.parse(String((res && res.responseText) || "{}"));
+            tag = j.tag_name || j.name || "";
+            if (tag && !/^v/i.test(tag)) tag = "v" + tag;
+          } catch (e) {}
+          apiDone(tag);
+        },
+        onerror: () => apiDone(""),
+        ontimeout: () => apiDone("")
+      });
+    } catch (e) { apiDone(""); }
   });
   // 「立即更新」：探测各镜像并显示进度，打开其中版本最高的安装地址（防 CDN 旧缓存装回旧版）
   const ysUpdateOpenInstall = () => new Promise((resolve) => {
@@ -9914,18 +9962,24 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
       setTimeout(() => { ysUpdateProgressHide(); resolve(item); }, 1100);
     };
     let best = null;
+    let tag = "";
+    try {
+      const s0 = ysUpdateState();
+      if (s0.okVersion) tag = "v" + String(s0.okVersion).replace(/^v/, "");
+    } catch (e) {}
+    const list = ysUpdateMirrorsFor(tag);
     const tryAt = (i) => {
-      if (i >= YS_UPDATE_MIRRORS.length) {
+      if (i >= list.length) {
         if (!best) {
           try {
             const s = ysUpdateState();
             if (s.okUrl) best = { url: s.okUrl, name: s.okName || "上次可用", version: s.okVersion };
           } catch (e) {}
         }
-        open(best || { url: YS_UPDATE_MIRRORS[YS_UPDATE_MIRRORS.length - 1].url, name: "github直连", version: "" });
+        open(best || { url: list[list.length - 1].url, name: "github直连", version: "" });
         return;
       }
-      const item = YS_UPDATE_MIRRORS[i];
+      const item = list[i];
       ysUpdateProgressLine(st, i, item.name);
       ysUpdateFetchOne(item).then((ok) => {
         if (ok) {
@@ -9953,18 +10007,23 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
       "background:rgba(8,22,48,.36);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);" +
       "font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Microsoft YaHei',sans-serif;";
     const isNew = kind === "new";
-    const isErr = kind === "error" || kind === "ignored";
-    const title = isNew ? "发现新版本" : (kind === "error" ? "检查更新失败" : "已是最新版本");
+    const isIgnored = kind === "ignored";
+    const title = isNew ? "发现新版本" : (kind === "error" ? "检查更新失败" : (isIgnored ? "已忽略版本" : "已是最新版本"));
     const body = isNew
       ? "优学·习通 v" + remoteVersion + " 已发布（当前 v" + localVersion + "）。点「立即更新」打开安装页，由篡改猴完成替换。"
       : (kind === "error"
         ? "没能连上更新源（已尝试国内镜像与 GitHub）。可稍后重试，或手动打开安装地址。"
-        : "当前 v" + localVersion + " 已是最新版，无需更新。");
+        : (isIgnored
+          ? "v" + remoteVersion + " 已被你忽略，自动检查不会再提示该版本。若要升级，可点「立即更新」。"
+          : "当前 v" + localVersion + " 已是最新版，无需更新。"));
     const btns = isNew
       ? '<button data-u="later" style="padding:8px 14px;border:1px solid rgba(18,42,84,.14);border-radius:10px;background:#fff;color:#48586f;font-size:13px;cursor:pointer;">稍后</button>' +
         '<button data-u="ignore" style="padding:8px 14px;border:1px solid rgba(18,42,84,.14);border-radius:10px;background:#fff;color:#48586f;font-size:13px;cursor:pointer;">忽略此版本</button>' +
         '<button data-u="install" style="padding:8px 16px;border:0;border-radius:10px;background:#2071e0;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">立即更新</button>'
-      : '<button data-u="close" style="padding:8px 16px;border:0;border-radius:10px;background:#2071e0;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">知道了</button>';
+      : (isIgnored
+        ? '<button data-u="close" style="padding:8px 14px;border:1px solid rgba(18,42,84,.14);border-radius:10px;background:#fff;color:#48586f;font-size:13px;cursor:pointer;">知道了</button>' +
+          '<button data-u="install" style="padding:8px 16px;border:0;border-radius:10px;background:#2071e0;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">立即更新</button>'
+        : '<button data-u="close" style="padding:8px 16px;border:0;border-radius:10px;background:#2071e0;color:#fff;font-size:13px;font-weight:600;cursor:pointer;">知道了</button>');
     mask.innerHTML =
       '<div style="width:min(420px,92vw);padding:20px;box-sizing:border-box;border-radius:18px;' +
       'background:rgba(252,253,255,.98);color:#13203a;box-shadow:0 32px 72px -24px rgba(8,26,58,.5);border:1px solid rgba(255,255,255,.75);">' +
