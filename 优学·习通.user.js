@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name                      优学·习通
 // @namespace                 youxue.xitong
-// @version                   2.1.6
+// @version                   2.1.7
 // @author                    YouXue Studio
 // @description               优学·习通：面向超星学习通与智慧树的学习辅助工具。刷视频 / 答题 / 答题与刷视频 / 扫题 四选一，本地思考结果与错题整理，题目扫描与已做题正确答案保存，视频 2 倍速、持续播放与冷却节奏控制；定位为自学与错题整理辅助，解放双手、坐电脑前即可自动往下看，无需反复按键。请规范使用，配置只保存在本机。
 // @updateURL                 https://cdn.jsdmirror.com/gh/Yougest-Chen/youxue-xitong@main/%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js
@@ -9754,6 +9754,8 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
    * 自动更新模块：从多个镜像源拉取最新版本，对比本地版本号
    * 大陆可达镜像优先、GitHub 直连兜底；检查/安装时下方实时显示
    * 「已尝试 X.Xs · 正在尝试 N/M 镜像名」进度
+   * 授权更新后在后台下载（底部小提示条，不占屏幕），
+   * 完成后仅在后台标签页打开安装页，提示「切换到安装页」
    * ============================================================ */
   const YS_UPDATE_FILE = "%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js";
   // 按大陆实测延迟：jsdmirror(~0.3s) → fastly(~1.4s) → jsdelivr(~2s) → ghproxy(~6s) → raw(易超时)
@@ -9799,6 +9801,65 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
       const els = document.querySelectorAll("#ys-update-progress");
       els.forEach((el) => { el.style.display = "none"; });
     } catch (e) {}
+  };
+  // 完整下载整个脚本文件（后台下载用，带字节进度回调）
+  const ysUpdateDownload = (item, onProgress) => new Promise((resolve) => {
+    const xhr = (typeof GM_xmlhttpRequest === "function") ? GM_xmlhttpRequest
+      : (typeof _GM_xmlhttpRequest === "function" ? _GM_xmlhttpRequest : null);
+    if (typeof xhr !== "function") { resolve(null); return; }
+    try {
+      xhr({
+        url: item.url,
+        method: "GET",
+        timeout: 30000,
+        headers: { "Cache-Control": "no-cache" },
+        onprogress: (ev) => {
+          try {
+            if (onProgress && ev) onProgress(ev.loaded || 0, ev.total || 0);
+          } catch (e) {}
+        },
+        onload: (res) => {
+          const text = String((res && res.responseText) || "");
+          const v = ysUpdateParseVersion(text);
+          resolve(v ? { version: v, url: item.url, name: item.name, text: text } : null);
+        },
+        onerror: () => resolve(null),
+        ontimeout: () => resolve(null)
+      });
+    } catch (e) { resolve(null); }
+  });
+  // 小提示条（底部浮动，不遮挡页面）：text + 可选操作按钮
+  const ysUpdateToast = (text, actions, autoHideMs) => {
+    try {
+      const old = document.getElementById("ys-update-toast");
+      if (old) old.remove();
+      const el = document.createElement("div");
+      el.id = "ys-update-toast";
+      el.style.cssText =
+        "position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:2147483606;" +
+        "display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:14px;" +
+        "background:rgba(18,34,64,.94);color:#eaf1fb;" +
+        "font:12px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;" +
+        "box-shadow:0 12px 28px rgba(8,26,58,.3);max-width:86vw;";
+      const span = document.createElement("span");
+      span.textContent = text;
+      el.appendChild(span);
+      (actions || []).forEach((a) => {
+        const btn = document.createElement("button");
+        btn.textContent = a.label;
+        btn.style.cssText =
+          "padding:5px 12px;border:0;border-radius:9px;background:" + (a.primary ? "#2071e0" : "rgba(255,255,255,.16)") + ";" +
+          "color:#fff;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;";
+        btn.addEventListener("click", () => {
+          try { if (a.act) a.act(); } catch (e) {}
+          try { el.remove(); } catch (e) {}
+        });
+        el.appendChild(btn);
+      });
+      document.body.appendChild(el);
+      if (autoHideMs > 0) setTimeout(() => { try { el.remove(); } catch (e) {} }, autoHideMs);
+      return el;
+    } catch (e) { return null; }
   };
   const ysUpdateProgressStart = () => ({ t0: Date.now() });
   const ysUpdateProgressLine = (st, idx, name, detail) => {
@@ -9947,20 +10008,9 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
       });
     } catch (e) { apiDone(""); }
   });
-  // 「立即更新」：探测各镜像并显示进度，打开其中版本最高的安装地址（防 CDN 旧缓存装回旧版）
-  const ysUpdateOpenInstall = () => new Promise((resolve) => {
+  // 「立即更新」授权后：后台下载（底部小条显进度，不占屏幕）→ 后台标签页打开安装页 → 小提示「切换到安装页」
+  const ysUpdateInstallBackground = () => new Promise((resolve) => {
     const st = ysUpdateProgressStart();
-    const open = (item) => {
-      try {
-        if (typeof GM_openInTab === "function") {
-          GM_openInTab(item.url, { active: true });
-        } else {
-          window.open(item.url, "_blank");
-        }
-      } catch (e) {}
-      ysUpdateProgressLine(st, 0, item.name, "已打开安装页 v" + (item.version || "?"));
-      setTimeout(() => { ysUpdateProgressHide(); resolve(item); }, 1100);
-    };
     let best = null;
     let tag = "";
     try {
@@ -9968,6 +10018,47 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
       if (s0.okVersion) tag = "v" + String(s0.okVersion).replace(/^v/, "");
     } catch (e) {}
     const list = ysUpdateMirrorsFor(tag);
+    const fail = (msg) => {
+      ysUpdateToast(msg, [{ label: "知道了", act: null, primary: true }], 20000);
+      resolve(null);
+    };
+    // 后台完整下载校验 → 仅开后台标签页，绝不抢前台
+    const downloadAndOpen = (target) => {
+      ysUpdateProgressLine(st, 0, target.name, "后台下载 v" + (target.version || "?"));
+      ysUpdateDownload(target, (loaded, total) => {
+        const pct = total > 0
+          ? Math.floor((loaded / total) * 100) + "% · " + Math.round(loaded / 1024) + "/" + Math.round(total / 1024) + "KB"
+          : Math.round(loaded / 1024) + "KB";
+        ysUpdateProgress("正在后台下载 v" + (target.version || "?") + " · " + pct + " · " + target.name);
+      }).then((ok) => {
+        if (!ok) { fail("后台下载失败，请稍后重试（v" + (target.version || "?") + " · " + target.name + "）"); return; }
+        let tab = null;
+        try {
+          if (typeof GM_openInTab === "function") {
+            tab = GM_openInTab(ok.url, { active: false, insert: true }); // 后台标签页
+          } else {
+            tab = window.open(ok.url, "_blank");
+          }
+        } catch (e) {}
+        ysUpdateProgressHide();
+        ysUpdateToast(
+          "v" + ok.version + " 已在后台下载完成，安装页已开在后台标签页，请切换过去点「安装」",
+          [
+            {
+              label: "切换到安装页", act: () => {
+                try {
+                  if (tab && typeof tab.focus === "function") tab.focus();
+                  else if (tab && tab.focus) tab.focus();
+                } catch (e) {}
+              }, primary: true
+            },
+            { label: "关闭", act: null }
+          ],
+          90000
+        );
+        resolve(ok);
+      });
+    };
     const tryAt = (i) => {
       if (i >= list.length) {
         if (!best) {
@@ -9976,7 +10067,7 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
             if (s.okUrl) best = { url: s.okUrl, name: s.okName || "上次可用", version: s.okVersion };
           } catch (e) {}
         }
-        open(best || { url: list[list.length - 1].url, name: "github直连", version: "" });
+        downloadAndOpen(best || { url: list[list.length - 1].url, name: "github直连", version: "" });
         return;
       }
       const item = list[i];
@@ -10010,7 +10101,7 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
     const isIgnored = kind === "ignored";
     const title = isNew ? "发现新版本" : (kind === "error" ? "检查更新失败" : (isIgnored ? "已忽略版本" : "已是最新版本"));
     const body = isNew
-      ? "优学·习通 v" + remoteVersion + " 已发布（当前 v" + localVersion + "）。点「立即更新」打开安装页，由篡改猴完成替换。"
+      ? "优学·习通 v" + remoteVersion + " 已发布（当前 v" + localVersion + "）。点「立即更新」会先在后台下载（不打断当前页面），完成后安装页只开在后台标签页，再由篡改猴替换。"
       : (kind === "error"
         ? "没能连上更新源（已尝试国内镜像与 GitHub）。可稍后重试，或手动打开安装地址。"
         : (isIgnored
@@ -10044,10 +10135,10 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
         mask.remove();
         ysUpdateProgressHide();
       } else if (act === "install") {
-        // 进度写进弹层里的 #ys-update-progress，探测到可访问源后再打开安装页
-        ysUpdateOpenInstall().then(() => {
-          setTimeout(() => { try { mask.remove(); } catch (e) {} }, 400);
-        });
+        // 授权后立即收起全屏弹层：后台下载 + 底部小提示条，不占用全部屏幕
+        try { mask.remove(); } catch (e) {}
+        ysUpdateProgressHide();
+        ysUpdateInstallBackground();
       }
     });
     try { document.body.appendChild(mask); } catch (e) {}
