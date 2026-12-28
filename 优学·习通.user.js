@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name                      优学·习通
 // @namespace                 youxue.xitong
-// @version                   2.1.3
+// @version                   2.1.4
 // @author                    YouXue Studio
 // @description               优学·习通：面向超星学习通与智慧树的学习辅助工具。刷视频 / 答题 / 答题与刷视频 / 扫题 四选一，本地思考结果与错题整理，题目扫描与已做题正确答案保存，视频 2 倍速、持续播放与冷却节奏控制；定位为自学与错题整理辅助，解放双手、坐电脑前即可自动往下看，无需反复按键。请规范使用，配置只保存在本机。
 // @updateURL                 https://cdn.jsdelivr.net/gh/Yougest-Chen/youxue-xitong@main/%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js
@@ -32,6 +32,7 @@
 // @connect                   cdn.jsdelivr.net
 // @connect                   fastly.jsdelivr.net
 // @connect                   raw.gitmirror.com
+// @connect                   cdn.jsdmirror.com
 // @connect                   ghproxy.net
 // @grant                     GM_notification
 // @grant                     GM_registerMenuCommand
@@ -9756,7 +9757,7 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
   const YS_UPDATE_MIRRORS = [
     "https://cdn.jsdelivr.net/gh/Yougest-Chen/youxue-xitong@main/" + YS_UPDATE_FILE,
     "https://fastly.jsdelivr.net/gh/Yougest-Chen/youxue-xitong@main/" + YS_UPDATE_FILE,
-    "https://raw.gitmirror.com/Yougest-Chen/youxue-xitong/main/" + YS_UPDATE_FILE,
+    "https://cdn.jsdmirror.com/gh/Yougest-Chen/youxue-xitong@main/" + YS_UPDATE_FILE,
     "https://ghproxy.net/https://raw.githubusercontent.com/Yougest-Chen/youxue-xitong/main/" + YS_UPDATE_FILE,
     "https://raw.githubusercontent.com/Yougest-Chen/youxue-xitong/main/" + YS_UPDATE_FILE
   ];
