@@ -9863,65 +9863,79 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
       });
     } catch (e) { resolve(null); }
   });
-  // 串行尝试镜像；showProgress=true 时刷新进度条
+  // 串行尝试全部镜像，取解析出的最高版本（CDN 缓存可能滞后，不能只信第一个）
   const ysUpdateFetch = (showProgress) => new Promise((resolve) => {
     const st = ysUpdateProgressStart();
+    let best = null;
     const tryAt = (i) => {
       if (i >= YS_UPDATE_MIRRORS.length) {
-        if (showProgress) ysUpdateProgressLine(st, YS_UPDATE_MIRRORS.length - 1, "全部源失败", "请检查网络");
-        resolve(null);
+        if (best) {
+          try {
+            const s = ysUpdateState();
+            s.okUrl = best.url;
+            s.okName = best.name;
+            s.okVersion = best.version;
+            ysUpdateSetState(s);
+          } catch (e) {}
+          if (showProgress) ysUpdateProgressLine(st, YS_UPDATE_MIRRORS.length - 1, best.name, "取最高 v" + best.version);
+          resolve(best);
+        } else {
+          if (showProgress) ysUpdateProgressLine(st, YS_UPDATE_MIRRORS.length - 1, "全部源失败", "请检查网络");
+          resolve(null);
+        }
         return;
       }
       const item = YS_UPDATE_MIRRORS[i];
       if (showProgress) ysUpdateProgressLine(st, i, item.name);
       ysUpdateFetchOne(item).then((ok) => {
         if (ok) {
-          try {
-            const s = ysUpdateState();
-            s.okUrl = ok.url;
-            s.okName = ok.name;
-            ysUpdateSetState(s);
-          } catch (e) {}
-          if (showProgress) ysUpdateProgressLine(st, i, item.name, "成功 v" + ok.version);
-          resolve(ok);
-          return;
+          if (!best || ysUpdateVersionCompare(ok.version, best.version) > 0) best = ok;
+          if (showProgress) ysUpdateProgressLine(st, i, item.name, "v" + ok.version);
+        } else if (showProgress) {
+          ysUpdateProgressLine(st, i, item.name, "不可用");
         }
-        if (showProgress) ysUpdateProgressLine(st, i, item.name, "不可用");
         tryAt(i + 1);
       });
     };
     tryAt(0);
   });
-  // 「立即更新」：探测可访问源并显示进度，命中后打开该安装地址
+  // 「立即更新」：探测各镜像并显示进度，打开其中版本最高的安装地址（防 CDN 旧缓存装回旧版）
   const ysUpdateOpenInstall = () => new Promise((resolve) => {
     const st = ysUpdateProgressStart();
     const open = (item) => {
       try {
         if (typeof GM_openInTab === "function") {
           GM_openInTab(item.url, { active: true });
+        } else {
+          window.open(item.url, "_blank");
         }
       } catch (e) {}
-      try {
-        if (typeof GM_openInTab !== "function") window.open(item.url, "_blank");
-      } catch (e) {}
-      ysUpdateProgressLine(st, 0, item.name, "已打开安装页");
+      ysUpdateProgressLine(st, 0, item.name, "已打开安装页 v" + (item.version || "?"));
       setTimeout(() => { ysUpdateProgressHide(); resolve(item); }, 1100);
     };
+    let best = null;
     const tryAt = (i) => {
       if (i >= YS_UPDATE_MIRRORS.length) {
-        let last = YS_UPDATE_MIRRORS[0];
-        try {
-          const s = ysUpdateState();
-          if (s.okUrl) last = { url: s.okUrl, name: s.okName || "上次可用" };
-        } catch (e) {}
-        open(last);
+        if (!best) {
+          try {
+            const s = ysUpdateState();
+            if (s.okUrl) best = { url: s.okUrl, name: s.okName || "上次可用", version: s.okVersion };
+          } catch (e) {}
+        }
+        open(best || { url: YS_UPDATE_MIRRORS[YS_UPDATE_MIRRORS.length - 1].url, name: "github直连", version: "" });
         return;
       }
       const item = YS_UPDATE_MIRRORS[i];
       ysUpdateProgressLine(st, i, item.name);
       ysUpdateFetchOne(item).then((ok) => {
-        if (ok) { open({ url: item.url, name: item.name }); return; }
-        ysUpdateProgressLine(st, i, item.name, "不可用");
+        if (ok) {
+          if (!best || ysUpdateVersionCompare(ok.version, best.version || "0") > 0) {
+            best = { url: item.url, name: item.name, version: ok.version };
+          }
+          ysUpdateProgressLine(st, i, item.name, "v" + ok.version);
+        } else {
+          ysUpdateProgressLine(st, i, item.name, "不可用");
+        }
         tryAt(i + 1);
       });
     };
