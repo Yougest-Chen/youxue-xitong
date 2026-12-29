@@ -1,9 +1,9 @@
 // ==UserScript==
 // @name                      优学·习通
 // @namespace                 youxue.xitong
-// @version                   2.1.7
+// @version                   2.1.8
 // @author                    YouXue Studio
-// @description               优学·习通：面向超星学习通与智慧树的学习辅助工具。刷视频 / 答题 / 答题与刷视频 / 扫题 四选一，本地思考结果与错题整理，题目扫描与已做题正确答案保存，视频 2 倍速、持续播放与冷却节奏控制；定位为自学与错题整理辅助，解放双手、坐电脑前即可自动往下看，无需反复按键。请规范使用，配置只保存在本机。
+// @description               优学·习通：面向超星学习通与智慧树的学习辅助工具。刷视频 / 答题 / 答题与刷视频 / 扫题 四选一，本地思考结果与错题整理，题目扫描与已做题正确答案保存，视频 2 倍速、持续播放与冷却节奏控制；定位为自学与错题整理辅助，解放双手、坐电脑前即可自动往下看，无需反复按键。禁止用于考试栏目，题库与思考结果整理不受限制；请规范使用，仅用于合法自主学习场景，配置只保存在本机。
 // @updateURL                 https://cdn.jsdmirror.com/gh/Yougest-Chen/youxue-xitong@main/%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js
 // @downloadURL               https://cdn.jsdmirror.com/gh/Yougest-Chen/youxue-xitong@main/%E4%BC%98%E5%AD%A6%C2%B7%E4%B9%A0%E9%80%9A.user.js
 // @license                   MIT
@@ -2303,6 +2303,7 @@ const ysScanCurrentPage = async (force) => {
 // 整卷预览几百题一次铺开，绝不能走 useChaoxingExam 的"边答边切下一题"（会卡死）。
 // 这里复用 ChaoxingQuizPage 的解析+填充，但砍掉自动切题：parseHtml → getAnswer → fillQuestion。
 const ysPreviewFillAnswers = async () => {
+  if (/\/exam-ans\/|\/stuExamWeb\.html|\/exam\/|mooc2\/exam/.test(String(location.href || ""))) { try { useLogStore().addLog("考试栏目禁止自动作答，题库与思考结果功能不受限制", "warning"); } catch (e) {} return; }
   const log = (m, t) => ysScanLog(m, t);
   try {
     const configStore = useConfigStore();
@@ -8977,6 +8978,7 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
     return true;
   };
   const useChaoxingExam = async () => {
+  if (/\/exam-ans\/|\/stuExamWeb\.html|\/exam\/|mooc2\/exam/.test(String(location.href || ""))) { try { useLogStore().addLog("考试栏目禁止自动作答，题库与思考结果功能不受限制", "warning"); } catch (e) {} return; }
     const logStore = useLogStore();
     const configStore = useConfigStore();
     const questionStore = useQuestionStore();
@@ -9263,6 +9265,7 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
     }
   }
   const useZhihuishuAnswer = async () => {
+  if (/\/exam-ans\/|\/stuExamWeb\.html|\/exam\/|mooc2\/exam/.test(String(location.href || ""))) { try { useLogStore().addLog("考试栏目禁止自动作答，题库与思考结果功能不受限制", "warning"); } catch (e) {} return; }
     hookError();
     const logStore = useLogStore();
     const configStore = useConfigStore();
@@ -10256,8 +10259,15 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
     '.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 ' +
     '2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 ' +
     '1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>';
-  const YS_WECHAT_URL = "http://weixin.qq.com/r/mp/9x16Yq3EU-AsrekB90jl";
   const YS_GITHUB_URL = "https://github.com/Yougest-Chen";
+  // 考试栏目判定：命中则禁止一切自动作答 / 自动任务；题库、思考结果与题目扫描功能不受限制
+  const ysIsExamPage = (href) => {
+    const h = String(href || "");
+    return h.indexOf("/exam-ans/") >= 0
+      || h.indexOf("/stuExamWeb.html") >= 0
+      || h.indexOf("/exam/") >= 0
+      || h.indexOf("mooc2/exam") >= 0;
+  };
 
   const YS_ICONS = {
     home: '<path d="M4 10.6 12 4l8 6.6V19a1.5 1.5 0 0 1-1.5 1.5h-4V15h-5v5.5h-4A1.5 1.5 0 0 1 4 19z"/>',
@@ -10338,24 +10348,19 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
         logStore.addLog("优学·习通已就绪，正在识别当前页面", "primary");
       }
       const runByUrl = (href) => {
+        // 考试栏目禁用自动作答；题库、思考结果与题目扫描功能不限，仍可手动使用
+        if (ysIsExamPage(href)) {
+          logStore.addLog("考试栏目禁止自动作答，题库与思考结果功能不受限制", "warning");
+          return;
+        }
         const rules = [
           { match: "/mycourse/studentstudy", run: () => useChaoxingChapter() },
           { match: "/mooc2/work/view", run: () => { if (typeof useWorkResultLogic === "function") useWorkResultLogic(); } },
           { match: "/mooc2/work/dowork", run: () => useChaoxingWork() },
           {
-            match: "/exam-ans/mooc2/exam/preview",
-            run: () => {
-              setTimeout(() => {
-                try { if (typeof ysPreviewFillAnswers === "function") ysPreviewFillAnswers(); } catch (e) {}
-              }, 1500);
-            }
-          },
-          { match: "/exam-ans/exam", run: () => useChaoxingExam() },
-          {
             match: "mycourse/stu?courseid",
             run: () => logStore.addLog("当前是课程列表页，进入章节或答题页面后开始工作", "warning")
-          },
-          { match: "/stuExamWeb.html", run: () => useZhihuishuAnswer() }
+          }
         ];
         const hit = rules.find((rule) => href.includes(rule.match));
         if (hit) hit.run();
@@ -10656,7 +10661,7 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
             vue.h("div", { class: "ys-about-ver" }, "v" + version + " · 学习辅助工具 · 请规范使用")
           ]),
           vue.h("div", { class: "ys-about-notice" },
-            "本工具定位为自学与错题整理辅助：解放双手，坐在电脑前即可自动往下看，无需反复按键。请规范使用，仅用于合法自主学习场景。"),
+            "本工具定位为自学与错题整理辅助：解放双手，坐在电脑前即可自动往下看，无需反复按键。禁止用于考试栏目，题库与思考结果整理不受限制；请规范使用，仅用于合法自主学习场景。"),
           vue.h("section", { class: "ys-set-block" }, [
             vue.h("div", { class: "ys-sec-head" }, [
               vue.h("span", { class: "ys-sec-title" }, [ysIcon("refresh", 13), "自动更新"])
@@ -10689,16 +10694,6 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
           ]),
           vue.h("div", { class: "ys-about-copy" }, [
             vue.h("div", { class: "ys-about-copyright" }, "Copyright © 2026 Yougest. All rights reserved."),
-            vue.h(
-              "a",
-              {
-                class: "ys-about-link",
-                href: YS_WECHAT_URL,
-                target: "_blank",
-                rel: "noopener noreferrer"
-              },
-              "公众号 Yougest iOS指南"
-            ),
             vue.h(
               "a",
               {
@@ -10863,7 +10858,7 @@ const YS_TTF_TABLE_INLINE = {"10434866":23247,"10583225":34076,"10642690":35052,
             : vue.h("div", { class: "ys-empty" }, [
                 vue.h("div", { class: "ys-empty-art", innerHTML: YS_EMPTY_SVG }),
                 vue.h("p", { class: "ys-empty-title" }, "当前页面没有待作答的题目"),
-                vue.h("p", { class: "ys-empty-sub" }, "打开章节测验、作业或考试页面后，识别到的题目会出现在这里。")
+                vue.h("p", { class: "ys-empty-sub" }, "打开章节测验或作业页面后，识别到的题目会出现在这里；考试栏目不支持自动作答，题库功能可正常使用。")
               ])
         ]);
       };
